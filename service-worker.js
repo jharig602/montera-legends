@@ -1,7 +1,7 @@
 /* Montera Legends — offline cache.
    Core UI assets are precached; creature sprites + music are cached on first use
    (so the first load is light and the game works offline after you've played a bit). */
-const CACHE = "montera-v112";
+const CACHE = "montera-v113";
 const CORE = [
   "./", "./index.html", "./pokerpg.html", "./manifest.webmanifest", "./icon.svg",
   "./Images/New Title Logo.png", "./Images/Gym Structure.png"

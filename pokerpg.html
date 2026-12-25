@@ -416,6 +416,7 @@
   .mapconn{width:4px;height:16px;background:var(--line);border-radius:2px;}
   .mapconn.undisc{background:repeating-linear-gradient(to bottom,var(--line) 0 4px,transparent 4px 8px);}
   .maphint{text-align:center;color:#8fa0b0;font-size:12px;padding:8px 6px 0;}
+  .ridecap{position:absolute;left:0;right:0;bottom:calc(26px + env(safe-area-inset-bottom));text-align:center;font-weight:800;color:#fff;text-shadow:0 2px 0 #1d2340,0 0 6px #1d2340;pointer-events:none;}
   #mapBody{padding:0;gap:0;overflow:hidden;}
   .mapwrap{flex:1;min-height:0;overflow-y:auto;background:#2f8fce;} #mapCanvas{display:block;width:100%;max-width:560px;margin:0 auto;}
   .mapcard{flex:none;max-height:44%;overflow-y:auto;padding:10px 14px 12px;border-top:2px solid #2b3a55;font-size:13px;line-height:1.45;}
@@ -2293,7 +2294,8 @@ function applyTileOverride(a){
 const RIVAL_PAL={skin:"#f3c7a0",hair:"#d9d4e6",hs:"spiky",fit:"coat",top:"#5b3f9a",shirtDark:"#3d2a70",trim:"#d9d4e6",under:"#26223c",belt:"#26223c",pants:"#2f2b45",boot:"#26223c",scarf:"#d6493c",eye:"#a04a5a"};
 
 function removeWorldNpc(area,npc){ if(!area||!area.npcs) return; const i=area.npcs.indexOf(npc); if(i>=0) area.npcs.splice(i,1); }
-function npcTileFree(area,x,y){
+function npcTileFree(area,x,y){ if(area&&(area.warps||[]).some(w=>w.badge&&Math.abs(w.y-y)<=1&&Math.abs(w.x-x)<=4)) return false;   // never inside a shortcut's entrance
+ 
   const row=area.map[y]; if(!row) return false; const t=row[x]; if(t===undefined) return false;
   if(BLOCKING[t]||t===T.door||t===T.tgrass) return false;
   if((area.warps||[]).some(w=>w.x===x&&w.y===y)) return false;
@@ -4195,11 +4197,14 @@ function genTownMap(idx){
     [th.guard,th.mid,th.warp].forEach(p=>{ wall(p.x,gy-1); wall(p.x,gy+1); });
     wall(th.warp.x+th.dir, gy);   // seal beyond the warp
     const atFrom=(sc.from===idx), dest=atFrom?sc.to:sc.from;
-    warps.push({x:th.warp.x,y:th.warp.y, to:trailId(sc), tx:roadCol(TRAIL_W), ty:atFrom?TRAIL_H-3:2, msg:"Mountain Trail"});
+    warps.push({x:th.warp.x,y:th.warp.y, to:trailId(sc), tx:roadCol(TRAIL_W), ty:atFrom?TRAIL_H-3:2, msg:CUTS[sc.key].name, badge:sc.key, ...(CUTS[sc.key].ride?{action:()=>rideShortcut(sc,idx)}:{})});
+    // what you came for stands at the end: the boat on its water, the tram, the mine entrance...
+    const ex=th.warp.x+th.dir; if(sc.key==="tide") for(let k=1;k<=3;k++)for(let q=-1;q<=1;q++){ const x=th.warp.x+th.dir*k, y=gy+q; if(m[y]&&[T.tree,T.grass,T.tgrass,T.flower,T.sand,T.water].includes(m[y][x])&&!npcs.some(n=>n.x===x&&n.y===y)) m[y][x]=T.fence; }
+    if(m[gy][ex]!==undefined){ if(sc.key!=="tide") m[gy][ex]=T.path; npcs.push({x:ex+(sc.key==="tide"?th.dir:0),y:gy,emoji:"cut_"+sc.key,name:CUTS[sc.key].name,_cutProp:1,talk:()=>say(CUTS[sc.key].name,CUTS[sc.key].why)}); }
     const guard={x:th.guard.x,y:th.guard.y,body:"guide",pal:PAL.guide,dir:th.dir>0?"right":"left",
-      name:"Trail Guard", _trailGuard:sc.key, _trailTo:dest};
-    guard.talk=()=>{ if(G.badges&&G.badges.includes(sc.key)) say("Trail Guard",`The trail to ${REGION1_TOWNS[dest]} is open — safe travels!`);
-      else say("Trail Guard",`This trail to ${REGION1_TOWNS[dest]} is sealed. Earn the ${badgeNameForKey(sc.key)} and I'll step aside.`); };
+      name:CUTS[sc.key].keeper, _trailGuard:sc.key, _trailTo:dest};
+    guard.talk=()=>{ if(G.badges&&G.badges.includes(sc.key)) say(guard.name,`The ${CUTS[sc.key].name} to ${REGION1_TOWNS[dest]} is open. ${CUTS[sc.key].ride?"Step right up, it is free!":"Safe travels!"}`);
+      else say(guard.name,`The ${CUTS[sc.key].name} to ${REGION1_TOWNS[dest]} is closed for now. Win the ${badgeNameForKey(sc.key)} and I will let you through.`); };
     npcs.push(guard);
   });
   // directional exits — open a road to the correct edge based on the journey's winding directions
@@ -4385,32 +4390,28 @@ function buildShortcut(id){
   for(let y=0;y<H;y++){ m[y][0]=m[y][1]=T.tree; m[y][W-1]=m[y][W-2]=T.tree; }
   for(let x=0;x<W;x++){ m[0][x]=m[1][x]=T.tree; m[H-1][x]=m[H-2][x]=T.tree; }
   // scenery + a little tall grass, then carve the 2-wide corridor clear (top & bottom open to the edge)
-  for(let i=0;i<22;i++){ const x=rnd(2,W-3),y=rnd(2,H-3); if(m[y][x]===T.grass){ const r=Math.random(); m[y][x]= r<0.4?T.tgrass:(r<0.6?T.flower:T.grass); } }
-  for(let i=0;i<4;i++) blob(m, rnd(3,W-4), rnd(3,H-4), 1, T.tree, true);
+  const sc=MAP_SHORTCUTS.find(s=>s.from===from&&s.to===to)||MAP_SHORTCUTS[0], key=sc.key, look={ember:"beach",tide:"beach",volt:"meadow",verdant:"jungle",wisp:"marsh",terra:"volcanic",steel:"alpine",drake:"alpine"}[key], props=[], prop=(x,y,k)=>props.push({x,y,emoji:"cut_"+k,name:CUTS[key].name,_cutProp:1,talk:()=>say(CUTS[key].name,CUTS[key].why)});
+  if(key==="wisp"){ for(let y=2;y<H-2;y++)for(let x=0;x<W;x++) m[y][x]=T.water; }   // the bridge: water on both sides, lanterns along the rail
+  else { for(let i=0;i<(key==="verdant"?46:22);i++){ const x=rnd(2,W-3),y=rnd(2,H-3); if(m[y][x]===T.grass){ const r=Math.random(); m[y][x]= r<0.45?T.tgrass:(r<0.65?T.flower:T.grass); } }
+    for(let i=0;i<(key==="verdant"?9:4);i++) blob(m, rnd(3,W-4), rnd(3,H-4), 1, T.tree, true); }
+  if(key==="ember") for(let y=2;y<H-2;y++){ m[y][W-1]=m[y][W-2]=T.water; m[y][W-3]=T.sand; m[y][W-4]=T.sand; }   // the sea along the beach
+  if(key==="terra") for(let y=0;y<H;y++)for(let x=0;x<W;x++) m[y][x]=(x<rx-2||x>rx+3||((x===rx-2||x===rx+3)&&y%6<2))?T.build:T.sand;   // a narrow digging
   for(let y=0;y<H;y++){ m[y][rx]=T.path; m[y][rx+1]=T.path; }
+  if(key==="wisp") for(let y=3;y<H-2;y+=5){ m[y][rx-1]=T.path; m[y][rx+2]=T.path; prop(rx-1,y,"wisp"); prop(rx+2,y,"wisp"); }
+  if(key==="terra") for(let y=4;y<H-3;y+=6) [rx-2,rx+3].forEach(x=>{ m[y][x]=T.sand; prop(x,y,"wisp"); });
+  if(key==="ember") [[W-4,6],[W-4,18]].forEach(([x,y])=>prop(x,y,"ember"));
   const enc=routeEncounters(Math.max(0,Math.min(to,TOWN_SEQ.length-2)));
   const npcs=[];
   const tr=makeRouteTrainer(from,1,rx,Math.floor(H/2),"down",enc);
   tr.flag=id+"_t"; tr.beaten=!!(typeof G!=="undefined"&&G&&G.flags&&G.flags[tr.flag]);
   tr.name="Trail Wanderer"; tr.battle.name="Trail Wanderer"; tr.battle.defeat="Safe travels on the trail!";
-  npcs.push(tr);
-  const sc=MAP_SHORTCUTS.find(s=>s.from===from&&s.to===to)||{from,to,key:""};
+  npcs.push(tr,...props);
   const thTo=townTrailhead(to,sc), thFrom=townTrailhead(from,sc);   // land at each town's trailhead (walk in), not the center
   const warps=[];
   [{x:rx,y:0},{x:rx+1,y:0}].forEach(e=>warps.push({x:e.x,y:e.y,to:"town"+to,tx:thTo.base.x,ty:thTo.base.y,msg:REGION1_TOWNS[to]}));
   [{x:rx,y:H-1},{x:rx+1,y:H-1}].forEach(e=>warps.push({x:e.x,y:e.y,to:"town"+from,tx:thFrom.base.x,ty:thFrom.base.y,msg:REGION1_TOWNS[from]}));
-  return {id,w:W,h:H,map:m,music:"overworld",label:"Mountain Trail",
-    theme:areaTheme("route"+Math.max(0,Math.min(to,TOWN_SEQ.length-2))),npcs,warps,encounters:enc};
-}
-function enterTrail(sc, fromTownIdx){
-  if(!(G.badges&&G.badges.includes(sc.key))){
-    say("Trail Ranger", `This trail is sealed. Come back once you've earned the ${badgeNameForKey(sc.key)} at the Gym.`); return; }
-  const other = (fromTownIdx===sc.from)? sc.to : sc.from;
-  askConfirm(`Take the trail to ${REGION1_TOWNS[other]}?`, ()=>{
-    moveLock=true; heldDir=null;
-    const rx=roadCol(TRAIL_W), atFrom=(fromTownIdx===sc.from);
-    fade(true,"Trail",()=>{ loadArea(trailId(sc), rx, atFrom?TRAIL_H-3:2, atFrom?"up":"down"); fade(false,"",()=>{moveLock=false;}); });
-  },()=>{},{yes:"Take trail",no:"Stay"});
+  return {id,w:W,h:H,map:m,music:"overworld",label:CUTS[key].name,
+    theme:THEMES[look],indoor:key==="terra"||undefined,npcs,warps,encounters:enc};
 }
 /* ---- enterable house interiors (unique layout + resident; some trade creatures) ---- */
 const HOUSE_NAMES=["Resident","Old Timer","Auntie","Uncle","Gardener","Fisher","Collector","Hermit","Bookworm","Granny","Little Kid","Painter"];
@@ -4921,7 +4922,7 @@ const ART=(()=>{
     drake:{f:"stone",fc:"#7f92c4",wall:"#5d70a8",low:"#d8a94a",cap:"#313d6c",run:"#a4433f",block:1},
   };
   function roomOf(a){ if(a._room) return a._room; const id=a.id||""; let r="wood", v=0;
-    if(id==="lab") r="lab"; else if(id.startsWith("center")) r="center"; else if(id.startsWith("mart")) r="mart"; else if(id==="seacaves") r="cave"; else if(id==="elite4") r="league"; else if(id==="harrowhq") r="harrow"; else if(id==="harrowroof") r="roof"; else if(id==="manor") r="manor"; else if(id==="market") r="market"; else if(id==="void") r="void";
+    if(id==="lab") r="lab"; else if(id.startsWith("center")) r="center"; else if(id.startsWith("mart")) r="mart"; else if(id==="seacaves"||id==="trail_13_11") r="cave"; else if(id==="elite4") r="league"; else if(id==="harrowhq") r="harrow"; else if(id==="harrowroof") r="roof"; else if(id==="manor") r="manor"; else if(id==="market") r="market"; else if(id==="void") r="void";
     else if(/^gym\d+$/.test(id)){ try{ const k=(gymForTown(+id.slice(3)).gym||GYM_DATA[1]).key; if(ROOM[k]) r=k; }catch(e){} }
     let o=ROOM[r]; if(r==="wood"&&id!=="home"){ v=strHash(id)%5; o=Object.assign({},o,{wall:["#f6e3bd","#d8e8ea","#f3d6d0","#dbe7c6","#e6dcf0"][v],low:["#c58350","#7ea3b4","#c9847c","#8ea466","#9d86b8"][v],rug:["#d6655a","#4f93b8","#e0a63e","#6a9e58","#9a72c0"][v]}); } else if(r==="wood") o=Object.assign({},o,{rug:"#4d8fc4"});
     o.key=r; return (a._room=o); }
@@ -6323,6 +6324,7 @@ function onStep(){
     const tt=tileAt(player.tx,player.ty);
     if(tt===T.tgrass || (wp && wp.to && wp.to.indexOf("route")===0)){ professorIntercept(); return; }
   }
+  if(wp&&wp.badge&&!(G.badges||[]).includes(wp.badge)) return;   // a shortcut you reached some other way stays shut
   if(wp){ if(wp.action){ heldDir=null; wp.action(); } else doWarp(wp); return; }
   if(checkTrainerSight()) return;   // a trainer spotted you and walks up to battle
   const grace=_postBattleGrace; _postBattleGrace=false;   // first step after a battle is safe
@@ -8670,11 +8672,68 @@ function openMap(){
   if(!G||!G.flags.hasMap){ toast("You don't have a map yet — ask your mom!"); return; }
   renderMap(); $("mapOverlay").classList.add("on");
 }
+/* ---- the eight shortcuts: each has its own way of getting around. pts = its line on the map (a curve). ride = you sit, not walk ---- */
+const CUTS={
+  ember:  {name:"Beach Path",       keeper:"Beach Warden",   pts:[92,912,120,986,280,990,312,914], why:"Follows the shore around the volcano and Cinderpath Village."},
+  tide:   {name:"Azure Ferry",      keeper:"Ferry Captain",  pts:[282,866,256,826,236,850,216,808], ride:"boat", why:"A boat across the bay. No need to walk round by Tidewater Village."},
+  volt:   {name:"Volt Tram",        keeper:"Tram Driver",    pts:[92,650,136,700,150,712,184,762], ride:"tram", why:"An electric tram over the water, past Sparkfield Town."},
+  verdant:{name:"Old Forest Path",  keeper:"Forest Ranger",  pts:[94,626,140,580,250,580,298,616], why:"A quiet track through the woods behind Mossglen Village."},
+  wisp:   {name:"Lantern Bridge",   keeper:"Lantern Keeper", pts:[112,516,160,570,256,558,312,604], why:"A long lit bridge over the misty strait."},
+  terra:  {name:"Old Mine Tunnel",  keeper:"Mine Foreman",   pts:[176,386,160,420,132,432,106,460], why:"Digs straight under the water, missing Stonewatch Town."},
+  steel:  {name:"Summit Cable Car", keeper:"Lift Operator",  pts:[312,238,290,276,252,306,216,346], ride:"gondola", why:"Swings high over the peaks beside Ironworks Town."},
+  drake:  {name:"Valley Road",      keeper:"Valley Ranger",  pts:[106,232,138,292,286,296,320,238], why:"Goes around the mountain. Windrest Village is up on top if you would rather climb."} };
+function cutAt(k,t){ const p=CUTS[k].pts, u=1-t, a=u*u*u,b=3*u*u*t,c=3*u*t*t,d=t*t*t; return [a*p[0]+b*p[2]+c*p[4]+d*p[6], a*p[1]+b*p[3]+c*p[5]+d*p[7]]; }
+function cutPath(k){ const p=CUTS[k].pts; return new Path2D(`M${p[0]} ${p[1]} C${p.slice(2).join(" ")}`); }
+// each shortcut's picture, about 40 wide, standing on (0,0)
+const CUT_ART=(()=>{ const {cel,line,dot,P,RR,EL,star}=ART; return {
+  tide(g){ line(g,"M-21 1 q5 -4 10 0 q5 4 10 0 q5 -4 10 0 q5 4 10 0","#d6f3ff",2.2); line(g,"M0 -15 v-15","#2c2340",3.4); line(g,"M0 -15 v-15","#c98d54",1.4); cel(g,P("M2 -30 L15 -17 H2Z"),"#ffffff",{lw:1.5}); cel(g,RR(-10,-17,15,9,2),"#fff6e2",{lw:1.6}); dot(g,-5.5,-12.6,2.1,"#58b0e8"); dot(g,.8,-12.6,2.1,"#58b0e8"); cel(g,P("M-19 -9 H19 L13 1 H-13Z"),"#e2574c",{lw:1.8}); line(g,"M-16 -6 H16","#ffffff",1.7); },
+  volt(g){ line(g,"M-20 1.5 H20","#4a4560",2.6); line(g,"M-5 -22 L0 -29 L5 -22","#4a4560",1.8); cel(g,RR(-18,-22,36,21,5),"#ffc93c",{lw:1.8}); [-13,-4,5].forEach(x=>cel(g,RR(x,-18,8,8,1.5),"#bfe8ff",{lw:1.1})); line(g,"M-16 -6 H16","#e2574c",2.6); dot(g,-10,0,3,"#3b3350"); dot(g,10,0,3,"#3b3350"); },
+  steel(g){ line(g,"M-20 -31 L20 -35","#4a4560",2); line(g,"M0 -33 V-22","#4a4560",2.6); cel(g,RR(-13,-23,26,21,6),"#ef5a4f",{lw:1.8}); cel(g,RR(-9.5,-19,19,9,2),"#c9ecff",{lw:1.2}); line(g,"M0 -19 v9","#ef5a4f",2); line(g,"M-11 -6 H11","#ffffff",1.8); },
+  ember(g){ line(g,"M1 0 L-2 -24","#2c2340",4); line(g,"M1 0 L-2 -24","#e7d3a4",1.8); cel(g,P("M-20 -15 Q-14 -34 -2 -31 Q14 -31 17 -13 Q11 -18 6 -14.5 Q1 -19 -6 -15.5 Q-12 -19 -20 -15Z"),"#ff6d5a",{lw:1.8}); line(g,"M-2 -30 Q-7 -24 -6 -16 M-2 -30 Q5 -24 6 -15","#fff3dc",2.2); cel(g,EL(12,0,7,2.6),"#58b0e8",{lw:1.2}); },
+  verdant(g){ cel(g,P("M-17 1 V-13 A17 17 0 0 1 17 -13 V1 H10 V-12 A10 10 0 0 0 -10 -12 V1Z"),"#8a5a36",{lw:1.8}); [[-16,-20,7],[-6,-28,8],[7,-28,8],[16,-19,7]].forEach(([x,y,r])=>cel(g,EL(x,y,r,r*.85),"#46a354",{lw:1.6})); dot(g,-8,-29,1.7,"#ff8fae"); dot(g,12,-24,1.7,"#ff8fae"); },
+  wisp(g){ line(g,"M-7 1 V-29 H5 V-25","#2c2340",4.6); line(g,"M-7 1 V-29 H5 V-25","#8a5a36",2.2); g.fillStyle="#ffd97a55"; g.beginPath(); g.arc(5,-16,14,0,7); g.fill(); cel(g,RR(0,-24,10,14,3),"#ffc94f",{lw:1.7}); line(g,"M0 -20 H10 M0 -14 H10","#b9622c",1.4); cel(g,RR(-14,-2,28,4,1),"#a9713f",{lw:1.4}); },
+  terra(g){ cel(g,P("M-20 1 L-17 -18 L-7 -30 L8 -29 L17 -19 L20 1Z"),"#9c7f73",{lw:1.8}); cel(g,P("M-11 1 V-13 A11 11 0 0 1 11 -13 V1Z"),"#2a2036",{lw:1.4}); line(g,"M-12 1 V-15 H12 V1","#2c2340",5.4); line(g,"M-12 1 V-15 H12 V1","#b57a4c",3); line(g,"M-5 1 L-2 -8 M5 1 L2 -8","#b9c0d2",1.5); },
+  drake(g){ cel(g,P("M-20 0 L-9 -24 L1 0Z"),"#8ea3c4",{lw:1.7}); cel(g,P("M-13 -15 L-9 -24 L-5 -15 L-9 -17Z"),"#ffffff",{lw:1}); cel(g,P("M0 0 L10 -28 L20 0Z"),"#8ea3c4",{lw:1.7}); cel(g,P("M6 -18 L10 -28 L14 -18 L10 -20Z"),"#ffffff",{lw:1}); cel(g,P("M-9 1 Q3 -5 -2 -12 Q3 -11 5 -8 Q9 -3 6 1Z"),"#e9cd95",{lw:1.3}); } }; })();
+Object.keys(CUT_ART).forEach(k=>{ ART.PROP["cut_"+k]=g=>{ g.save(); if(k==="tide"){ const {cel,RR,line}=ART; cel(g,RR(-46,-46,136,134,9),"#a9b0c4",{lw:2}); cel(g,RR(-39,-39,122,120,7),"#3a9ce2",{lw:1.6,dark:"#3491d6",light:0}); [[-28,-22],[34,-28],[56,8],[-30,50],[20,62],[50,46]].forEach(([x,y])=>line(g,`M${x} ${y} q5 -4 10 0 q5 4 10 0`,"#a9e0fb",2)); } g.translate(22,38); g.scale(1.55,1.55); CUT_ART[k](g); g.restore(); }; });
+function cutLine(g,k,open){ const p=cutPath(k), A=ART, s=(c,w,d)=>{ g.setLineDash(d||[]); g.lineCap=d?"butt":"round"; g.lineWidth=w; g.strokeStyle=c; g.stroke(p); g.setLineDash([]); }; g.save(); if(!open) g.globalAlpha=.42;
+  if(k==="tide") s("#ffffff",2.4,[5,6]);
+  else if(k==="volt"){ s("#2c3354",9); s("#8d93ad",6); s("#3b3350",6,[1.6,4.4]); s("#ffd24a",1.6); }
+  else if(k==="steel"){ s("#3b3350",2.6); [.2,.8].forEach(t=>{ const [x,y]=cutAt(k,t); A.line(g,`M${x} ${y} l-5 15 M${x} ${y} l5 15 M${x-3} ${y+9} h6`,"#3b3350",2.2); }); }
+  else if(k==="wisp"){ s("#3b2a34",9.5); s("#b57a4c",6.5); s("#7a4c30",6.5,[1.2,4]); for(let t=.12;t<.95;t+=.19){ const [x,y]=cutAt(k,t); g.fillStyle="#ffd97a66"; g.beginPath(); g.arc(x,y-5,6,0,7); g.fill(); A.dot(g,x,y-5,2.4,"#ffd24a"); } }
+  else if(k==="terra"){ s("#3b2a34",7); s("#6d5560",4.4,[6,4]); }
+  else if(k==="ember"){ s("#c79a55",7); s("#fbe9bd",5); s("#e0b873",1.4,[2,6]); }
+  else if(k==="verdant"){ s("#274a2c",7.5); s("#a98350",5); }
+  else { s("#54607e",8); s("#d8c9a6",5.4); s("#a8946a",1.2,[2,6]); }
+  g.restore(); }
+function cutIcon(g,k,open,sel){ const [x,y]=cutAt(k,.5); g.save(); if(!CUTS[k].ride||!open) ART.cel(g,ART.EL(x,y,14.5,14.5),!open?"#aab2c6":sel?"#ffd24a":"#fff6dc",{lw:2});
+  else if(sel){ g.strokeStyle="#ffd24a"; g.lineWidth=3; g.stroke(ART.EL(x,y-4,21,17)); }
+  g.translate(x,y+(CUTS[k].ride&&open?7:9)); const z=CUTS[k].ride&&open?.82:.56; g.scale(z,z); if(!open) g.globalAlpha=.5; CUT_ART[k](g); g.restore();
+  if(!open){ ART.line(g,`M${x+7} ${y+7} v-3 a3.4 3.4 0 0 1 6.8 0 v3`,"#2c2340",2.2); ART.cel(g,ART.RR(x+5,y+7,11,8,2),"#ffd24a",{lw:1.5}); } }
+// Ferry, tram and cable car: you ride across a close-up of the region map
+function rideShortcut(sc,fromIdx){
+  const c=CUTS[sc.key], dest=fromIdx===sc.from?sc.to:sc.from, th=townTrailhead(fromIdx,sc);
+  const back=()=>{ player.tx=th.base.x; player.ty=th.base.y; player.px=player.tx*TS; player.py=player.ty*TS; player.dir="down"; resetCompanionPos(); if(G) G.pos={area:currentArea.id,x:player.tx,y:player.ty,dir:"down"}; };
+  heldDir=null; moveLock=true;
+  askConfirm(`${c.name} to ${REGION1_TOWNS[dest]}? The ride is free.`,()=>{
+    const land=townTrailhead(dest,sc), ov=document.createElement("div"), cn=document.createElement("canvas"), cap=document.createElement("div"); let done=false, t0=0;
+    ov.id="rideOverlay"; ov.style.cssText="position:absolute;inset:0;z-index:55;background:#2f8fce;"; cn.style.cssText="width:100%;height:100%;display:block;"; cap.className="ridecap"; cap.textContent=`${c.name} · to ${REGION1_TOWNS[dest]} · tap to skip`; ov.append(cn,cap); ($("app")||document.body).appendChild(ov);
+    const end=()=>{ if(done) return; done=true; fade(true,REGION1_TOWNS[dest],()=>{ ov.remove(); loadArea("town"+dest,land.base.x,land.base.y,"down"); fade(false,"",()=>{ moveLock=false; lastWarpT=performance.now(); }); }); };
+    const map=document.createElement("canvas"); drawRegionMap(map,{ride:sc.key});
+    const k=map.width/MAP_W, dpr=Math.min(2,window.devicePixelRatio||1), W=ov.clientWidth||360, H=ov.clientHeight||640, g=cn.getContext("2d"), z=Math.max(2.1,W/190,H/MAP_H*1.4), a=cutAt(sc.key,0), b=cutAt(sc.key,1); cn.width=W*dpr; cn.height=H*dpr;
+    const frame=n=>{ if(done&&!ov.isConnected) return; if(!t0) t0=n; const q=Math.min(1,(n-t0)/3200), e=q<.5?2*q*q:1-Math.pow(-2*q+2,2)/2, t=fromIdx===sc.from?e:1-e, [x,y]=cutAt(sc.key,t), vw=W/z, vh=H/z, cx=Math.max(vw/2,Math.min(MAP_W-vw/2,x)), cy=Math.max(vh/2,Math.min(MAP_H-vh/2,y));
+      g.setTransform(1,0,0,1,0,0); g.drawImage(map,(cx-vw/2)*k,(cy-vh/2)*k,vw*k,vh*k,0,0,cn.width,cn.height); g.setTransform(dpr*z,0,0,dpr*z,(vw/2-cx)*z*dpr,(vh/2-cy)*z*dpr);
+      g.translate(x,y+(c.ride==="gondola"?33:c.ride==="boat"?Math.sin(n/260)*1.2:2)); if((fromIdx===sc.from?b[0]-a[0]:a[0]-b[0])<0) g.scale(-1,1); if(c.ride==="boat") g.rotate(Math.sin(n/340)*.05); CUT_ART[sc.key](g);
+      if(q>=1) end(); else requestAnimationFrame(frame); };
+    ov.onclick=end; setTimeout(end,5200); sfxRide(c.ride); requestAnimationFrame(frame);
+  },()=>{ back(); moveLock=false; },{yes:c.ride==="boat"?"Set sail":"Get on",no:"Not now"});
+}
+function sfxRide(k){ try{ if(musicOn&&actx) ({boat:[[147,0],[147,420]],tram:[[988,0],[988,190],[1319,380]],gondola:[[523,0],[659,160]]}[k]||[]).forEach(([f,t])=>setTimeout(()=>voice(f,"triangle",k==="boat"?.38:.22,.10),t)); }catch(e){} }
 /* ---- REGION MAP (v112): one drawn picture of Montera in the same art as the world. Clouds hide what you haven't found.
    Tap a town or a route sign for details. MAP_AT holds each town's place; rows follow the real compass directions. ---- */
-const MAP_W=400, MAP_H=850;
-const MAP_AT=[[72,752],[200,772],[322,742], [336,636],[206,652],[82,624], [66,520],[196,536],[324,510],
-  [334,402],[208,418],[84,394], [68,286],[196,302],[322,280], [334,176],[212,190],[92,170], [70,82],[198,94],[322,80]];
+const MAP_W=400, MAP_H=1004;
+const MAP_AT=[[72,898],[200,908],[322,892], [336,756],[206,768],[82,748], [66,636],[196,652],[324,628],
+  [334,490],[208,500],[84,484], [68,352],[196,366],[322,350], [334,222],[212,204],[92,216], [70,82],[198,94],[322,80]];
+const MAP_EXTRA=[[142,936,26,0],[200,946,34,"sand"],[260,936,26,1],[196,606,32,7],[136,612,24,7],[256,610,24,8],[212,262,46,16],[150,250,34,16],[272,252,34,16]];   // ground the shortcuts need: [x,y,size,town look]
 const MAP_LOOK={meadow:["#7cc75a","#69b44b"],beach:["#a5d779","#f2dfa8"],jungle:["#57ab50","#429443"],volcanic:["#b98c70","#9c6d58"],alpine:["#eef5fb","#cfdeec"],marsh:["#93ad5d","#77934a"]};
 let _mapSel=null, _mapHere="town0";
 function mapPlace(id){   // the town or route a place belongs to (a house, gym or center counts as its town)
@@ -8685,7 +8744,7 @@ function mapMid(i){ const a=MAP_AT[i], b=MAP_AT[i+1], up=(i%3===2); return up?[a
 function mapRoad(i){ const a=MAP_AT[i], b=MAP_AT[i+1], m=mapMid(i), cx=2*m[0]-(a[0]+b[0])/2, cy=2*m[1]-(a[1]+b[1])/2; return new Path2D(`M${a[0]} ${a[1]} Q${cx} ${cy} ${b[0]} ${b[1]}`); }
 function mapBlob(x,y,r,k){ let s=""; const n=44; for(let i=0;i<=n;i++){ const a=i/n*Math.PI*2, q=r*(1+.13*Math.sin(a*3+k)+.08*Math.sin(a*5+k*2.3)); s+=(i?"L":"M")+(x+Math.cos(a)*q*1.12).toFixed(1)+" "+(y+Math.sin(a)*q*.86).toFixed(1); } return new Path2D(s+"Z"); }
 function nextGymTown(){ return GYM_TOWN_INDICES.find(i=>!(G.badges||[]).includes(gymForTown(i).gym.key)); }
-function drawRegionMap(cn){
+function drawRegionMap(cn,o){ o=o||{};
   const A=ART, k=Math.min(3,Math.max(2,window.devicePixelRatio||1)), g=cn.getContext("2d"); cn.width=MAP_W*k; cn.height=MAP_H*k; g.scale(k,k);
   const disc=G.discovered||{}, badges=G.badges||[], found=id=>!!disc[id], N=TOWN_SEQ.length, theme=i=>TOWN_SEQ[i].theme, rnd=(i,j)=>{ const v=Math.sin(i*127.1+j*311.7)*43758.5453; return v-Math.floor(v); };
   const fill=(p,c)=>{ g.fillStyle=c; g.fill(p); }, stroke=(p,c,w,d)=>{ g.setLineDash(d||[]); g.lineWidth=w; g.strokeStyle=c; g.lineCap="round"; g.lineJoin="round"; g.stroke(p); g.setLineDash([]); };
@@ -8695,11 +8754,14 @@ function drawRegionMap(cn){
   for(let i=0;i<90;i++){ const x=rnd(i,1)*MAP_W,y=rnd(i,2)*MAP_H; stroke(new Path2D(`M${x} ${y} q5 -4 10 0 q5 4 10 0`),"#7cc4ea88",1.5); }
   // land: every town is an island of ground, joined along the roads
   const parts=[]; for(let i=0;i<N;i++) parts.push([mapBlob(MAP_AT[i][0],MAP_AT[i][1],56,i*1.7),i]); const mids=[]; for(let i=0;i<N-1;i++){ const m=mapMid(i); mids.push([mapBlob(m[0],m[1],i%3===2?40:36,i*2.1+1),i]); }
-  const all=parts.concat(mids); all.forEach(([p])=>stroke(p,"#8fd3f0",19)); all.forEach(([p])=>stroke(p,"#2c3354",10)); all.forEach(([p])=>stroke(p,"#f3dfa9",6.5)); mids.forEach(([p,i])=>fill(p,MAP_LOOK[theme(i+1)][0])); parts.forEach(([p,i])=>fill(p,MAP_LOOK[theme(i)][0]));
+  const extra=MAP_EXTRA.map(([x,y,q,t],i)=>[mapBlob(x,y,q,i*1.3+.5),t]); const all=parts.concat(mids,extra); all.forEach(([p])=>stroke(p,"#8fd3f0",19)); all.forEach(([p])=>stroke(p,"#2c3354",10)); all.forEach(([p])=>stroke(p,"#f3dfa9",6.5)); extra.forEach(([p,t])=>fill(p,t==="sand"?"#f2dfa8":MAP_LOOK[theme(t)][0])); mids.forEach(([p,i])=>fill(p,MAP_LOOK[theme(i+1)][0])); parts.forEach(([p,i])=>fill(p,MAP_LOOK[theme(i)][0]));
   g.save(); const land=new Path2D(); all.forEach(([p])=>land.addPath(p)); g.clip(land); for(let i=0;i<N;i++) for(let j=0;j<4;j++) fill(mapBlob(MAP_AT[i][0]+(rnd(i,j)-.5)*96,MAP_AT[i][1]+(rnd(j,i+40)-.5)*76,13+rnd(i,j+9)*9,j+i),MAP_LOOK[theme(i)][1]+"b0"); g.restore();
+  // Windrest Village sits on top of a mountain; the road climbs up to it
+  A.cel(g,A.P("M150 206 L134 240 L150 252 L172 250 L192 261 L216 255 L238 261 L258 250 L278 252 L290 238 L274 206Z"),"#8b9dbd",{lw:2.2}); ["M158 220 l-9 20","M174 228 l-5 16","M192 234 l1 18","M212 236 l-2 12","M232 234 l3 18","M250 228 l6 15","M266 219 l10 20"].forEach(p=>A.line(g,p,"#6d7fa3",2)); A.cel(g,A.EL(212,204,63,31),"#ffffff",{lw:2.2,dark:"#d5e2f1"});
   // roads
   for(let i=0;i<N-1;i++){ const p=mapRoad(i); stroke(p,"#3b3350",10); stroke(p,"#e9cd95",7); stroke(p,"#c9a76a",1.4,[2,6]); }
-  MAP_SHORTCUTS.forEach(s=>{ if(!badges.includes(s.key)||!found("town"+s.from)||!found("town"+s.to)) return; const a=MAP_AT[s.from], b=MAP_AT[s.to], same=Math.abs(a[1]-b[1])<50, p=new Path2D(`M${a[0]} ${a[1]} Q${(a[0]+b[0])/2+(same?0:a[0]>200?52:-52)} ${(a[1]+b[1])/2+(same?46:0)} ${b[0]} ${b[1]}`); stroke(p,"#3b2030",5.5); stroke(p,"#ff6a55",3,[7,6]); });
+  const cuts=MAP_SHORTCUTS.filter(c=>o.ride===c.key||(found("town"+c.from)&&found("town"+c.to))), open=c=>o.ride===c.key||badges.includes(c.key);
+  cuts.forEach(c=>{ if(c.key!=="steel") cutLine(g,c.key,open(c)); if(c.key==="tide"&&open(c)) [0,1].forEach(t=>{ const [x,y]=cutAt("tide",t); A.cel(g,A.RR(x-4.5,y-9,9,17,1.5),"#b57a4c",{lw:1.6}); }); if(c.key==="terra"&&open(c)) [0,1].forEach(t=>{ const [x,y]=cutAt("terra",t); g.save(); g.translate(x,y+4); g.scale(.36,.36); CUT_ART.terra(g); g.restore(); }); });
   // scenery and towns, back to front
   const things=[];
   for(let i=0;i<N;i++){ const t=theme(i),[x,y]=MAP_AT[i]; [[-46,-20],[46,-16],[-50,10],[50,12],[-20,-36],[24,-36]].forEach(([dx,dy],j)=>{ const px=x+dx+(rnd(i,j+3)-.5)*8, py=y+dy+(rnd(i,j+7)-.5)*6;
@@ -8707,6 +8769,7 @@ function drawRegionMap(cn){
       if((t==="alpine"||t==="volcanic")&&j%2===0) things.push([py,()=>mapPeak(g,px,py,t==="alpine"?"#8ea3c4":"#7d5750",t==="alpine"?"#ffffff":i===2&&j===4?"#ff8a3a":"#a87868",15+rnd(i,j)*6)]);
       else things.push([py,()=>pic(A.treePic(THEMES[t],j%3,false),px,py+4,.42)]); });
     things.push([y+8,()=>{ const T0=TOWN_SEQ[i], gy=T0.gym?gymForTown(i).gym:null, TH=THEMES[t]; pic(A.buildingPic({type:"house",w:3,h:3},TH,"",i),x-(gy?21:13),y+8,.22); if(gy) pic(A.buildingPic({type:"gym",w:4,h:4},TH,gy.theme&&gy.theme.tL,i),x+12,y+10,.25); else pic(A.buildingPic({type:i%2?"center":"house2",w:3,h:3},TH,"",i+1),x+14,y+10,.22); }]); }
+  if(found("town6")&&found("town8")||o.ride) [.14,.27,.4,.6,.73,.86].forEach((t,j)=>{ const [x,y]=cutAt("verdant",t); things.push([y+13,()=>pic(A.treePic(THEMES.jungle,j%3,false),x+(j%2?5:-5),y+13,.3)]); });
   things.sort((a,b)=>a[0]-b[0]).forEach(t=>t[1]());
   // clouds over everything not found yet
   const cloud=(x,y,r,i)=>{ const c=[[0,0,1],[-.62,.12,.72],[.62,.1,.74],[-.28,-.38,.7],[.32,-.36,.68],[-1,.3,.45],[1,.3,.45],[0,.42,.7]].map(([a,b,q],j)=>A.EL(x+a*r+(rnd(i,j)-.5)*6,y+b*r,q*r*.72,q*r*.56)); return c; };
@@ -8716,6 +8779,8 @@ function drawRegionMap(cn){
   // route signs
   g.textAlign="center"; g.textBaseline="middle";
   for(let i=0;i<N-1;i++) if(found("route"+i)){ const [x,y]=mapMid(i), sel=_mapSel==="route"+i; A.cel(g,A.EL(x,y,10.5,10.5),sel?"#ffd24a":"#fff6dc",{lw:2}); g.fillStyle="#3a2f4a"; g.font="800 11px system-ui,sans-serif"; g.fillText(i+1,x,y+.5); }
+  // shortcuts
+  cuts.forEach(c=>{ if(c.key==="steel") cutLine(g,c.key,open(c)); if(o.ride!==c.key) cutIcon(g,c.key,open(c),_mapSel==="cut_"+c.key); });
   // names, badges, next gym, and you
   const big=Math.min(1.18,(SETTINGS&&SETTINGS.textSize)||1), next=nextGymTown();
   for(let i=0;i<N;i++) if(found("town"+i)){ const [x,y]=MAP_AT[i], w=TOWN_SEQ[i].name.split(" "), l=TOWN_SEQ[i].name.length>13&&w.length>1?[w.slice(0,-1).join(" "),w[w.length-1]]:[TOWN_SEQ[i].name], sel=_mapSel==="town"+i; g.font=`800 ${12.5*big}px system-ui,sans-serif`; g.lineJoin="round";
@@ -8723,20 +8788,23 @@ function drawRegionMap(cn){
     if(TOWN_SEQ[i].gym){ const won=badges.includes(gymForTown(i).gym.key); A.cel(g,A.star(x+34,y-31,won?9:7.5,5,.5),won?"#ffd24a":"#b9c0d2",{lw:1.8}); }
     if(i===next) mapFlag(g,x-36,y-10); }
   if(next!=null&&!found("town"+next)&&found("town"+(next-1))) mapFlag(g,MAP_AT[next][0]-26,MAP_AT[next][1]-8);
+  if(o.ride) return;
   const h=mapPlace(currentArea&&currentArea.id), hi=+h.replace(/\D/g,""), [hx,hy]=h[0]==="t"?[MAP_AT[hi][0],MAP_AT[hi][1]-26]:[mapMid(hi)[0],mapMid(hi)[1]-10];
   g.fillStyle="#0004"; g.beginPath(); g.ellipse(hx,hy+2,8,3,0,0,7); g.fill(); A.cel(g,A.P(`M${hx} ${hy} C${hx-4} ${hy-10} ${hx-15} ${hy-14} ${hx-15} ${hy-26} A15 15 0 1 1 ${hx+15} ${hy-26} C${hx+15} ${hy-14} ${hx+4} ${hy-10} ${hx} ${hy}Z`),"#ff5a4a",{lw:2.2});
   A.cel(g,A.EL(hx,hy-26,11,11),"#dff1ff",{lw:1.6}); g.save(); g.clip(A.EL(hx,hy-26,10.2,10.2)); g.translate(hx-32*.55,hy-26-28*.55); g.scale(.55,.55); A.person(g,A.lookOf(heroPal()),"down",0); g.restore();
   // compass
-  A.cel(g,A.star(372,826,14,4,.32),"#fff3cf",{lw:1.8}); g.font="800 10px system-ui,sans-serif"; g.lineWidth=3; g.strokeStyle="#1d2340"; g.strokeText("N",372,805); g.fillStyle="#fff"; g.fillText("N",372,805);
+  A.cel(g,A.star(376,978,14,4,.32),"#fff3cf",{lw:1.8}); g.font="800 10px system-ui,sans-serif"; g.lineWidth=3; g.strokeStyle="#1d2340"; g.strokeText("N",376,957); g.fillStyle="#fff"; g.fillText("N",376,957);
 }
 function mapPeak(g,x,y,col,top,h){ ART.cel(g,ART.P(`M${x-h*.95} ${y} L${x-h*.2} ${y-h*1.25} L${x+h*.15} ${y-h*1.2} L${x+h*.95} ${y}Z`),col,{lw:1.7}); ART.cel(g,ART.P(`M${x-h*.52} ${y-h*.7} L${x-h*.2} ${y-h*1.25} L${x+h*.15} ${y-h*1.2} L${x+h*.5} ${y-h*.66} L${x+h*.2} ${y-h*.82} L${x} ${y-h*.6} L${x-h*.24} ${y-h*.84}Z`),top,{lw:1.2}); }
 function mapFlag(g,x,y){ ART.line(g,`M${x} ${y} v-24`,"#2c2340",3.6); ART.line(g,`M${x} ${y} v-24`,"#e7d3a4",1.6); ART.cel(g,ART.P(`M${x+1} ${y-24} l17 5 l-17 7Z`),"#ff5a7a",{lw:1.6}); }
-function mapHit(x,y){ const d=G.discovered||{}; let best=null,b=34; MAP_AT.forEach((p,i)=>{ if(!d["town"+i]) return; const q=Math.hypot(p[0]-x,p[1]+4-y); if(q<b){ b=q; best="town"+i; } }); for(let i=0;i<TOWN_SEQ.length-1;i++) if(d["route"+i]){ const m=mapMid(i), q=Math.hypot(m[0]-x,m[1]-y)*1.25; if(q<b&&q<30){ b=q; best="route"+i; } } return best; }
+function mapHit(x,y){ const d=G.discovered||{}; let best=null,b=34; MAP_AT.forEach((p,i)=>{ if(!d["town"+i]) return; const q=Math.hypot(p[0]-x,p[1]+4-y); if(q<b){ b=q; best="town"+i; } }); for(let i=0;i<TOWN_SEQ.length-1;i++) if(d["route"+i]){ const m=mapMid(i), q=Math.hypot(m[0]-x,m[1]-y)*1.25; if(q<b&&q<30){ b=q; best="route"+i; } } MAP_SHORTCUTS.forEach(c=>{ if(!d["town"+c.from]||!d["town"+c.to]) return; const m=cutAt(c.key,.5), q=Math.hypot(m[0]-x,m[1]-y)*1.1; if(q<b&&q<26){ b=q; best="cut_"+c.key; } }); return best; }
 // the card under the map: what is at the chosen place
 function mapInfo(id){
+  if(id.startsWith("cut_")){ const k=id.slice(4), c=CUTS[k], m=MAP_SHORTCUTS.find(x=>x.key===k), won=(G.badges||[]).includes(k); return `<div class="mapname">${c.name}</div><div>${TOWN_SEQ[m.from].name} to ${TOWN_SEQ[m.to].name}, both ways</div><div class="dim">${c.why}</div><div>${won?`<b style="color:#6fdc8c;">Open.</b> Look for the ${c.keeper} by the main road in either town.`:`<b style="color:#ff9db0;">Closed.</b> Opens with the ${badgeNameForKey(k)}.`}</div>`; }
   const i=+id.replace(/\D/g,""), town=id[0]==="t", here=mapPlace(currentArea&&currentArea.id)===id, t=town?TOWN_SEQ[i]:null, table=town?(i===0?WILD_HOME:null):WILD_TABLE[i]; let h=`<div class="mapname">${town?t.name:"Route "+(i+1)}${here?' <span class="dim">· you are here</span>':''}</div>`;
   if(town){ if(t.gym){ const gy=gymForTown(i).gym, won=(G.badges||[]).includes(gy.key); h+=`<div>${gy.emoji} ${gy.name} · Leader ${gy.leader} · ${won?`<b style="color:#ffd24a;">${gy.badge} won</b>`:`<b style="color:#ff9db0;">not beaten yet</b>`}</div>`; } else h+=`<div class="dim">Creature Center and Mart. No gym here.</div>`; }
   else h+=`<div class="dim">${TOWN_SEQ[i].name} to ${(G.discovered||{})["town"+(i+1)]?TOWN_SEQ[i+1].name:"somewhere new"}</div>`;
+  if(town) MAP_SHORTCUTS.forEach(c=>{ if((c.from===i||c.to===i)&&(G.badges||[]).includes(c.key)) h+=`<div>${CUTS[c.key].name} to ${TOWN_SEQ[c.from===i?c.to:c.from].name}</div>`; });
   if(table){ const l=wildList(table), seen=l.filter(x=>G.seen[x]).length, got=l.filter(x=>G.caught[x]).length;
     h+=`<div style="margin-top:6px;">Wild creatures here: ${l.length} kinds · ${seen} seen · ${got} caught</div><div class="mapmons">`+l.map(x=>`<div class="mapmon"><div style="${G.seen[x]?"":"filter:brightness(0) invert(.42);"}">${spriteImg(x,46,"")}</div><div>${G.caught[x]?DEX[x].name:"???"}</div>${rarityBadge(x,true)}</div>`).join("")+`</div>`; }
   const can=town&&!here&&(SETTINGS.easyMode||_flyMode); if(can) h+=`<button class="btn primary" id="mapGo" style="width:100%;margin-top:8px;">${_flyMode?"Fly":"Travel"} to ${t.name}</button>`;
@@ -8744,7 +8812,7 @@ function mapInfo(id){
 function renderMap(){
   const body=$("mapBody"), here=mapPlace(currentArea&&currentArea.id); _mapSel=(G.discovered||{})[here]?here:"town0";
   body.innerHTML=`<div class="mapwrap" id="mapWrap"><canvas id="mapCanvas" role="img" aria-label="Map of Montera"></canvas></div><div class="mapcard" id="mapCard"></div>`;
-  const cn=$("mapCanvas"), show=()=>{ drawRegionMap(cn); $("mapCard").innerHTML=mapInfo(_mapSel)+`<div class="maphint">Tap a town or a numbered route sign · 📍 you · 🚩 next gym · ⭐ badge won${(G.badges||[]).length?" · red dashes: shortcut":""}</div>`; const b=$("mapGo"); if(b) b.onclick=()=>fastTravel(+_mapSel.slice(4)); };
+  const cn=$("mapCanvas"), show=()=>{ drawRegionMap(cn); $("mapCard").innerHTML=mapInfo(_mapSel)+`<div class="maphint">Tap a town, a numbered route or a shortcut · 📍 you · 🚩 next gym · ⭐ badge won</div>`; const b=$("mapGo"); if(b) b.onclick=()=>fastTravel(+_mapSel.slice(4)); };
   cn.onclick=e=>{ const r=cn.getBoundingClientRect(), hit=mapHit((e.clientX-r.left)/r.width*MAP_W,(e.clientY-r.top)/r.height*MAP_H); if(!hit) return; _mapSel=hit; show(); };
   show(); requestAnimationFrame(()=>{ const w=$("mapWrap"), i=+here.replace(/\D/g,""); if(w) w.scrollTop=(MAP_AT[i]||MAP_AT[0])[1]/MAP_H*cn.clientHeight-w.clientHeight*.55; });
 }
