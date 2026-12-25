@@ -1447,6 +1447,8 @@ const MOVE_REDESIGN={
     if(!tgt) tgt=DEX[7]||DEX[13]||DEX[1];   // fallback: a fast creature (Zapplin)
     if(tgt&&!knows(tgt,mv)) addAt(tgt,mv);
   }));
+  // Flarevo, the volcano panda, digs and throws rock once it is grown: its answer to the Rock gym (6) and the Flying gym (8)
+  Object.assign(DEX[2].learn,{40:"BurrowStrike",52:"JaggedSpire"});
   // name-based priority picks (spec's "priority for assigning") — land signature moves on the intended creatures
   const PRIORITY={
     7:["Swift"],13:["Swift"],20:["Swift"],46:["Swift"],                 // fast: Zapplin/Skylark/Volpike/Cindash
