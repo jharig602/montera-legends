@@ -1,0 +1,16 @@
+{
+  "name": "Montera Legends",
+  "short_name": "Montera",
+  "description": "A creature-collecting RPG adventure — explore, train, and become legendary. Features a voiced Bestiary that reads each new creature's entry aloud.",
+  "start_url": "./pokerpg.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "lang": "en",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
