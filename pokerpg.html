@@ -1204,6 +1204,16 @@ mon(200,"Mundus","200_Mundus","Psychic","Normal",150,100,
 mon(201,"Drainwraith","201_Drainwraith","Dark","Iron",95,90,
   ["GloomBurst","MetalCrash","Crunch","SteelLash"],{},null,"Harrow",0,0.0,
   "Data corrupted.");
+// Later forms of the starters (v115). 202 and 203 are special cards, so these start at 204.
+mon(204,"Lumaxol","204_Lumaxol","Water",null,62,62,["TideRipple","Surf"],{20:"BubbleStream",24:"DeepStrike",28:"IceRay",32:"TidalCrash"},{level:34,to:205},"StarterVillage",110,28.0,"Pearl scales grow along its back as it learns the deep channels. It steers with its great fin and hums so the others can follow.");
+mon(205,"Axolumen","205_Axolumen","Water","Psychic",87,83,["DeepStrike","IceRay"],{36:"Psychic",42:"TidalCrash",48:"StillMind",54:"TorrentBlast",60:"AstralBeam"},null,"StarterVillage",210,86.0,"Guardian of the old rivers. Its coral crown feels a drop of rain a valley away, and floods turn aside when it asks.");
+mon(206,"Flarusk","206_Flarusk","Fire",null,62,66,["FlameBite","FlameStream"],{20:"SunBeamCharge",24:"ScorchingRay",28:"HeatWave",32:"Inferno"},{level:34,to:207},"StarterVillage",110,31.0,"Its paws have cooled to black glass from walking on lava. It runs all night just to see the sparks fly off its tail.");
+mon(207,"Infernusk","207_Infernusk","Fire","Rock",84,88,["HeatWave","Inferno"],{36:"BurrowStrike",40:"Boulder",46:"FlareRush",52:"JaggedSpire",58:"DesertWrath"},null,"StarterVillage",190,148.0,"Volcanic rock has grown over its shoulders like armor. It sleeps curled around its tail, and snow never settles near its den.");
+mon(208,"Zappyak","208_Zappyak","Electric",null,60,66,["Spark","ChargeRay"],{20:"SparkWeb",22:"VoltLance",26:"FrostFang",30:"IceRay",33:"ArcStrike"},{level:34,to:209},"ElectricCity",120,165.0,"Storms gather between its copper horns. Herders in the high pastures leave their lanterns at home when one walks with them.");
+mon(209,"Thundryak","209_Thundryak","Electric","Frost",84,88,["IceRay","ArcStrike"],{36:"BallLightning",41:"IronSkull",48:"Thunder",54:"GlacierCrash",60:"VoltCharge"},null,"ElectricCity",240,640.0,"It climbs above the snow line to call the winter lightning. One stamp of its hoof is heard in three valleys.");
+mon(210,"Ferromaul","210_Ferromaul","Iron","Rock",88,84,["SteelLash","Headbutt"],{35:"Boulder",39:"IronSkull",43:"IronGuard",46:"ForgeStrike",52:"JaggedSpire",58:"QuakeFist"},null,"IndustrialCity",170,320.0,"Old foundries keep one at the gate. It bites through girders, files its own claws sharp, and is gentle with anything smaller than itself.");
+(function(){ const evo=(id,level,to)=>{ DEX[id].evo={level,to}; }; evo(1,18,204); evo(2,18,206); evo(7,18,208); evo(141,34,210); })();
+
 
 // creature lore for the detail view: h=height, w=weight(kg), desc=flavor
 const LORE={
@@ -1431,7 +1441,7 @@ const MOVE_REDESIGN={
   const knows=(s,mv)=> (s.moves&&s.moves.includes(mv)) || (s.learn&&Object.values(s.learn).includes(mv));
   const addAt=(s,mv)=>{ const learn=s.learn=Object.assign({},s.learn||{}); let mx=18; for(const l in learn){ if(+l>mx) mx=+l; } let L=Math.min(99,mx+3); while(learn[L]) L++; if(L<=100) learn[L]=mv; };
   const idx={};   // per-type rotating index so every pool move gets used across that type's creatures
-  for(let id=1; id<DEX.length; id++){ if(id===200||id===201) continue;   // keep Mundus & Drainwraith as designed
+  for(let id=1; id<DEX.length; id++){ if(id>=200) continue;   // keep Mundus, Drainwraith and the starters' later forms as designed
     const s=DEX[id]; if(!s||!s.type) continue;
     const types=[s.type,s.type2].filter(Boolean), picks=[];
     types.forEach(t=>{ const pool=POOL[t]; if(!pool||!pool.length) return;
@@ -1447,8 +1457,9 @@ const MOVE_REDESIGN={
     if(!tgt) tgt=DEX[7]||DEX[13]||DEX[1];   // fallback: a fast creature (Zapplin)
     if(tgt&&!knows(tgt,mv)) addAt(tgt,mv);
   }));
-  // Flarevo, the volcano panda, digs and throws rock once it is grown: its answer to the Rock gym (6) and the Flying gym (8)
-  Object.assign(DEX[2].learn,{40:"BurrowStrike",52:"JaggedSpire"});
+  // Starter lines keep learning strong moves to the end, with a good answer to every gym on the way
+  Object.assign(DEX[141].learn,{28:"SteelLash"});
+  DEX[93].learn={36:"LeafEdge",40:"Boulder",46:"WildGrowth",50:"BlossomGuard",55:"JaggedSpire",60:"BoulderCrash"};
   // name-based priority picks (spec's "priority for assigning") — land signature moves on the intended creatures
   const PRIORITY={
     7:["Swift"],13:["Swift"],20:["Swift"],46:["Swift"],                 // fast: Zapplin/Skylark/Volpike/Cindash
@@ -1580,20 +1591,11 @@ function lvlMul(level){ return 0.45 + 0.55*Math.pow(1.095, Math.min(100,level)-1
 const PHYS_TYPES=new Set(["Normal","Fighting","Rock","Stone","Iron","Dirt","Tree"]);
 function isPhysType(t){ return PHYS_TYPES.has(t); }
 // six base stats per species, derived deterministically from its type + hp/atk budget (cached)
-// ---- STARTER EVOLUTIONS ---- Lumirel, Flarevo, Zapplin and Ironip's last step. The new forms need pictures first:
-// put the files in Images, then set FORMS_READY to true. Until then those starters keep their looks but grow just as strong at the same levels.
-const FORMS_READY=false;
-const STARTER_FORMS=[ // [from, level, id, name, type, type2, hp, atk]
-  [1,18,203,"Lumaxol","Water",null,62,62],[203,34,204,"Axolumen","Water","Psychic",87,83],
-  [2,18,205,"Flarusk","Fire",null,62,66],[205,34,206,"Infernusk","Fire","Rock",84,88],
-  [7,18,207,"Zappyak","Electric",null,60,66],[207,34,208,"Thundryak","Electric","Frost",84,88],
-  [141,34,209,"Ferromaul","Iron","Rock",88,84]];
-function grownAs(id,level){ if(FORMS_READY||!level) return null; let best=null, at=id; for(const f of STARTER_FORMS) if(f[0]===at&&level>=f[1]){ best=f; at=f[2]; } return best; }
+const isLegend=id=>id>=183&&id<=201;   // later starter forms (204+) are ordinary creatures
 const _baseStats={};
-function baseStats(id,level){
-  const grown=grownAs(id,level), ck=grown?id+">"+grown[2]:id;
-  if(_baseStats[ck]) return _baseStats[ck];
-  const s=grown?{type:DEX[id].type,type2:DEX[id].type2,hp:grown[6],atk:grown[7]}:DEX[id], r=seededRand((id*97+13)>>>0);
+function baseStats(id){
+  if(_baseStats[id]) return _baseStats[id];
+  const s=DEX[id], r=seededRand((id*97+13)>>>0);
   const phys = isPhysType(s.type) ? 0.70 : (s.type2&&isPhysType(s.type2) ? 0.55 : 0.32); // physical bias 0..1
   const atk=s.atk, hp=s.hp;
   const bs={
@@ -1604,11 +1606,11 @@ function baseStats(id,level){
     eleDef: Math.round(hp*(0.30+0.26*(1-phys))+5),
     spd:    Math.round(30 + (1-phys)*18 + (r()-0.5)*22)   // elemental/lighter lean faster, + per-species jitter
   };
-  return (_baseStats[ck]=bs);
+  return (_baseStats[id]=bs);
 }
 function makeMon(speciesId,level){
   const s=DEX[speciesId];
-  const mul=lvlMul(level), bs=baseStats(speciesId,level);
+  const mul=lvlMul(level), bs=baseStats(speciesId);
   const maxhp=Math.floor(bs.hp*mul) + level*2;
   // collect known moves: base moves + any learned up to level
   let moves=[...s.moves];
@@ -1646,7 +1648,7 @@ function settleLoyalty(){
     const full=m.hp>=m.maxhp; recalc(m); if(full) m.hp=m.maxhp; });
 }
 function recalc(m){
-  const mul=lvlMul(m.level)*heldStatMul(m)*loyaltyMul(m), bs=baseStats(m.sp,m.level);
+  const mul=lvlMul(m.level)*heldStatMul(m)*loyaltyMul(m), bs=baseStats(m.sp);
   m.maxhp=Math.floor(bs.hp*mul) + m.level*2;
   m.phyAtk=Math.floor(bs.phyAtk*mul); m.eleAtk=Math.floor(bs.eleAtk*mul);
   m.phyDef=Math.floor(bs.phyDef*mul); m.eleDef=Math.floor(bs.eleDef*mul);
@@ -2421,7 +2423,7 @@ const ELITE4=[
   {name:"Elite Sylvan",type:"Grass", body:"mom",  em:"🍃",base:64,team:[98,100,38,93,96],intro:"Roots run deep in this hall. Let's see if yours hold.",defeat:"You've grown well. The next hall is yours to enter."},
   {name:"Elite Nyx",   type:"Dark",  body:"nurse",em:"🌑",base:65,team:[27,60,113,123,121],intro:"I am the last shadow before the throne. None pass me.",defeat:"...You saw through the dark. Go — the Champion awaits."},
 ];
-function typeSpecies(type){ return DEX.filter(s=>s&&s.id<183&&(s.type===type||s.type2===type)).map(s=>s.id); }
+function typeSpecies(type){ return DEX.filter(s=>s&&!isLegend(s.id)&&(s.type===type||s.type2===type)).map(s=>s.id); }
 function eliteTeam(type,base,size){
   const ids=typeSpecies(type), team=[];
   for(let i=0;i<size;i++){ const sid=ids.length?ids[(i*3+1)%ids.length]:(1+((i*13)%182)); team.push([formAtLevel(sid,base+i),base+i]); }
@@ -2936,7 +2938,7 @@ function buildHarrowHQ(){
       "This is a restricted facility. You will be removed.","...how did a child get this far?",null,{sight:5});
     npcs.push(a); }
   // Commander Rael blocks the stairs
-  const rael=harrowNpc(cx,2,"Commander Rael",[[147,44],[36,45],[12,45],[151,46],[146,46],[141,47]],"harrow_rael_beaten",
+  const rael=harrowNpc(cx,2,"Commander Rael",[[147,44],[36,45],[12,45],[151,46],[146,46],[210,47]],"harrow_rael_beaten",
     "The Director predicted you'd find this place. He wanted me to test your limit before he meets you himself.",
     "...You passed. The Director is on the top floor.",
     ()=>{ sayMany([{name:"Commander Rael",text:"...You passed. The Director is on the top floor."},{name:"",text:"Rael steps aside. A stairwell to the roof opens behind her."}],
@@ -4599,7 +4601,7 @@ const ENCOUNTER_POOLS = {
   SkyCitadel:     [13,30,35,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179],
   VictoryRoad:    [180,181,182],
 };
-const isWildLegal=id=>DEX[id] && id<183;   // exclude legendaries/mythicals from wild pools
+const isWildLegal=id=>DEX[id] && !isLegend(id);   // exclude legendaries/mythicals from wild pools
 // a route leads to town idx+1; it uses that destination town's encounter region
 function regionForRoute(idx){ const t=TOWN_SEQ[idx+1]; return (t&&t.region)||"VictoryRoad"; }
 function poolFor(region){ const p=(ENCOUNTER_POOLS[region]||[]).filter(isWildLegal); return p.length?p:[6,8,12]; }
@@ -5445,7 +5447,7 @@ const CROP_OVERRIDE={
   37:{x:0.020,y:0.000,w:0.952,h:0.952},38:{x:0.078,y:0.082,w:0.845,h:0.845},39:{x:0.045,y:0.045,w:0.911,h:0.911},43:{x:0.032,y:0.030,w:0.936,h:0.936},
   44:{x:0.024,y:0.000,w:0.952,h:0.952},45:{x:0.024,y:0.020,w:0.952,h:0.952},46:{x:0.003,y:0.006,w:0.994,h:0.994},47:{x:0.024,y:0.045,w:0.952,h:0.952},
   48:{x:0.020,y:0.018,w:0.961,h:0.961},49:{x:0.008,y:0.016,w:0.965,h:0.965},51:{x:0.073,y:0.068,w:0.857,h:0.857},52:{x:0.049,y:0.045,w:0.907,h:0.907},
-  53:{x:0.032,y:0.012,w:0.940,h:0.940},54:{x:0.043,y:0.041,w:0.915,h:0.915},56:{x:0.000,y:0.036,w:0.927,h:0.927},57:{x:0.053,y:0.049,w:0.899,h:0.899},
+  53:{x:0.032,y:0.012,w:0.940,h:0.940},54:{x:0.043,y:0.041,w:0.915,h:0.915},56:{x:0.000,y:0.036,w:0.927,h:0.927},
   58:{x:0.032,y:0.028,w:0.944,h:0.944},60:{x:0.018,y:0.035,w:0.965,h:0.965},61:{x:0.041,y:0.039,w:0.915,h:0.915},63:{x:0.053,y:0.049,w:0.899,h:0.899},
   66:{x:0.069,y:0.045,w:0.878,h:0.878},69:{x:0.040,y:0.040,w:0.919,h:0.919},71:{x:0.019,y:0.031,w:0.969,h:0.969},72:{x:0.049,y:0.047,w:0.903,h:0.903},
   73:{x:0.031,y:0.020,w:0.961,h:0.961},77:{x:0.045,y:0.047,w:0.907,h:0.907},78:{x:0.048,y:0.030,w:0.936,h:0.936},80:{x:0.045,y:0.049,w:0.907,h:0.907},
@@ -5475,7 +5477,6 @@ const CROP_OVERRIDE={
   177:{x:0.028,y:0.026,w:0.944,h:0.944},178:{x:0.000,y:0.000,w:1.000,h:1.000},179:{x:0.029,y:0.000,w:0.969,h:0.969},
   187:{x:0.016,y:0.020,w:0.965,h:0.965},
   131:{x:0.028,y:0.056,w:0.944,h:0.944},134:{x:0.024,y:0.022,w:0.952,h:0.952},180:{x:0.000,y:0.023,w:0.973,h:0.973},
-  201:{x:0.157,y:0.122,w:0.667,h:0.667},
   
 };
 function cropFor(sp){ return (sp!=null && CROP_OVERRIDE[sp]) || CR_CROP; }
@@ -6177,11 +6178,11 @@ const QUESTS=[
  {id:"grandcollector",name:"The Grand Collector",giver:"The Wandering Dealer",order:29,reward:"Card Collector / Regional Champion / Card God titles + a Mythical card + the MONTERA card",
   flavor:"The Wandering Dealer keeps a ledger of every card in Montera. Fill it, and he says the world itself will hand you its card.",
   done:g=>!!(g.cardQuestDone&&g.cardQuestDone.s4),
-  objective:g=>{ const q=g.cardQuestDone||{}, cards=(g.cards||[]).filter(id=>id<=201).length;
+  objective:g=>{ const q=g.cardQuestDone||{}, cards=(g.cards||[]).filter(isCreatureCard).length;
     if(!q.s1) return "Stage 1 — collect 50 cards ("+cards+"/50)";
     if(!q.s2) return "Stage 2 — win a Card Clash in every region ("+Object.keys(g.cardTownWins||{}).length+"/9)";
     if(!q.s3) return "Stage 3 — beat every Card Master ("+Object.keys(g.cardMastersBeaten||{}).filter(k=>CARD_MASTER_BY_TOWN[k]).length+"/8)";
-    if(!q.s4) return "Stage 4 — collect all 201 creature cards ("+cards+"/201)";
+    if(!q.s4) return "Stage 4 — collect all "+CARD_TOTAL+" creature cards ("+cards+"/"+CARD_TOTAL+")";
     return "Complete! The MONTERA card is yours."; }},
 ];
 /* =========================================================================
@@ -6207,7 +6208,7 @@ const TITLES=[
   {id:"messenger",  name:"Messenger",      emoji:"✉️", desc:"Deliver all six lost letters to the people who waited.",  earned:g=>!!g.flags.quest_letters_complete},
   {id:"card_collector",name:"Card Collector",emoji:"🃏", desc:"Collect 50 Card Clash cards.",                          earned:g=>!!(g.cardQuestDone&&g.cardQuestDone.s1)},
   {id:"regional_champ",name:"Regional Champion",emoji:"🗺️", desc:"Win a Card Clash match in every region.",            earned:g=>!!(g.cardQuestDone&&g.cardQuestDone.s2)},
-  {id:"card_god",   name:"Card God",       emoji:"🏆", desc:"Collect all 201 creature cards.",                        earned:g=>!!(g.cardQuestDone&&g.cardQuestDone.s4)},
+  {id:"card_god",   name:"Card God",       emoji:"🏆", desc:"Collect every creature card.",                        earned:g=>!!(g.cardQuestDone&&g.cardQuestDone.s4)},
 ];
 function titleById(id){ return TITLES.find(t=>t.id===id)||TITLES[0]; }
 function titleEarned(t){ try{ return !!t.earned(G); }catch(e){ return false; } }
@@ -6645,7 +6646,7 @@ function registerCaught(id,level){
   G.seen[id]=true;
   if(!G.caught[id]) G.caught[id]={level};
   // Card Clash: catching a species unlocks its card (once)
-  if(id>=1 && id<=201){ G.cards=G.cards||[]; if(!G.cards.includes(id)){ G.cards.push(id);
+  if(isCreatureCard(id)){ G.cards=G.cards||[]; if(!G.cards.includes(id)){ G.cards.push(id);
     if(typeof toast==="function") setTimeout(()=>toast(`🃏 New card: ${(DEX[id]&&DEX[id].name)||"?"}!`), 1200);
     if(typeof cardCheckQuest==="function") cardCheckQuest(); } }
 }
@@ -6899,7 +6900,7 @@ function activeMon(){ return G.party[B.active]; }
 // creature looms over a 0.4m one. clamped so extremes stay readable on screen.
 function creatureScale(sp){
   const lo=loreFor(sp); let h=lo&&lo.h?parseFloat(lo.h):0.9;
-  if(!(h>0)) h=0.9;
+  if(!(h>0)) h=isLegend(sp)?6:0.9;   // legends nobody has managed to measure are huge
   return h<=1.2 ? Math.max(0.78, 0.64+h*0.42) : Math.min(1.42, 1.144+0.276*Math.log(h/1.2)/Math.log(20/1.2));   // still growing all the way to 20m
 }
 // Size of a creature out in the world, from its real height. People are drawn about 60px tall and stand about
@@ -6908,12 +6909,12 @@ function creatureScale(sp){
 // Used for the creature walking with you, quest followers and every creature standing around.
 function worldCreaturePx(sp){
   const lo=loreFor(sp); let h=lo&&lo.h?parseFloat(lo.h):0.9;
-  if(!(h>0)) h=0.9;
+  if(!(h>0)) h=isLegend(sp)?6:0.9;   // legends nobody has managed to measure are huge
   return Math.max(22, Math.min(150, 60*Math.pow(h/1.6,0.55)));
 }
 // Four digits per species: how much of its picture the body fills from top to bottom, and where its feet are (percent).
 // Without this, long creatures (fitted by width) would look shorter than they are.
-const CREATURE_FIT="9095769286919196819386948995839379937193939791968291879482939297939793978793949771935593829193979095829193979095819788948090819181947488768882928291829492979297909578885879809181937588809382898291809284928291939781919497577890959497748876888592788968859295678462817888628168847087678077938693788984928393819183937087758881907487769381898794919678907990879693979396599391976985949769858190879074858293719387918794939783926583859161847487578081898696919370859397577882937587939793977285949788957287849186938392768877898694929766806985688481916784869385936884708560937093788980868693698472877186628583925577638488947085648278899397708653826683889574879196849183966683628161805679799052766884949754778996648478906281689387968488899290968291869380908590899586937789808876898592809073847585768484888388858859804376";
+const CREATURE_FIT="9095769286919196819386948995839379937193939791968291879482939297939793978793949771935593829193979095829193979095819788948090819181947488768882928291829492979297909578885879809181937588809382898291809284928291939781919497577890959497748876888592788968859295678462817888628168847087678077938693788984928393819183937087758881907487769381898794919678907990879693979396599391976985949769858190879074858293719387918794939783926583859161847487578081898696919370859397577882937587939793977285949788957287849186938392768877898694929766806985688481916784869385936884708560937093788980868693698472877186628583925577638488947085648278899397708653826683889574879196849183966683628161805679799052766884949754778996648478906281689387968488899290968291869380908894899586937789919476898592809093978092718583919096769362817593909590955793809372938193789382936693";
 function worldCreatureFit(sp){
   const c=CREATURE_FIT.substr(sp*4,4), tall=(+c.slice(0,2)||90)/100, foot=(+c.slice(2)||95)/100;
   return {size:Math.round(worldCreaturePx(sp)/Math.max(0.6,tall)), foot};   // size of the whole square picture
@@ -7998,7 +7999,7 @@ const GYM_DATA={
  7:{key:"steel",name:"Steel Gym",leader:"Forge",badge:"Steel Badge",emoji:"⚙️",
     before:"Precision. That is all that matters here.",after:"Your strategy has tensile strength. Impressive.",
     theme:{sand:"#30333a",tD:"#454b54",tM:"#646c76",tL:"#9aa4b0"},
-    trainer:{name:"Trainer Rivet",party:[[140,42],[36,42]]}, team:[[141,45],[146,46],[157,47],[151,48],[36,50]]},
+    trainer:{name:"Trainer Rivet",party:[[140,42],[36,42]]}, team:[[210,45],[146,46],[157,47],[151,48],[36,50]]},
  8:{key:"drake",name:"Drake Gym",leader:"Astra",badge:"Drake Badge",emoji:"🐉",
     before:"Only legends reach this altar. Prove you belong.",after:"The sky is yours, champion. I yield.",
     theme:{sand:"#26354c",tD:"#34466a",tM:"#56689a",tL:"#8a9ac8"},
@@ -8928,7 +8929,7 @@ function monDetailInner(v){
         <div style="font-weight:800;font-size:20px;">${v.name}</div>
         ${(()=>{ const pf=dexProfile(v.id); return pf?`<div class="dim" style="font-size:12px;font-style:italic;">The ${pf.genus}</div>`:''; })()}
         <div style="margin:4px 0;"><span class="badge t-${v.type}">${v.type}</span>${v.type2?` <span class="badge t-${v.type2}">${v.type2}</span>`:''} <span class="dim">#${String(v.id).padStart(3,"0")}</span></div>
-        <div class="dim" style="font-size:13px;">Height ${lo.h||'—'} &nbsp;·&nbsp; Weight ${lo.w?lo.w+' kg ('+Math.round(lo.w*2.205)+' lbs)':'—'}</div>
+        <div class="dim" style="font-size:13px;">Height ${parseFloat(lo.h)>0?lo.h:'unknown'} &nbsp;·&nbsp; Weight ${lo.w?lo.w+' kg ('+Math.round(lo.w*2.205)+' lbs)':'—'}</div>
         ${v.region?`<div class="dim" style="font-size:12px;">Native region: ${REGION_LABEL[v.region]||v.region}</div>`:''}
         <div style="margin-top:4px;">${rarityBadge(v.id)}</div>
         ${(()=>{ const f=v.id<183||v.id>202?foundOn(v.id):[]; return f.length?`<div class="dim" style="font-size:12px;margin-top:3px;">Found on: ${f.join(", ")}</div>`:''; })()}
@@ -9094,7 +9095,7 @@ function renderNursery(){
   if(n.pair.length){ const g=grid(); n.pair.forEach((m,i)=>g.appendChild(storageCell(m,()=>nurseryTake(i)))); line("Tap one to take it back","text-align:center;font-size:12px;padding:6px;opacity:.7;"); }
   else line("Nobody here yet.","text-align:center;font-size:13px;padding:10px;opacity:.7;");
   if(n.pair.length<2){
-    const mate=n.pair[0], show=(title,list,where)=>{ const fit=list.map((m,i)=>({m,i})).filter(x=>x.m.sp<183&&(!mate||sharedTypes(mate,x.m).length)); if(!list.length) return;
+    const mate=n.pair[0], show=(title,list,where)=>{ const fit=list.map((m,i)=>({m,i})).filter(x=>!isLegend(x.m.sp)&&(!mate||sharedTypes(mate,x.m).length)); if(!list.length) return;
       head(title); if(!fit.length){ line(mate?`No one here shares a type with ${mate.name}.`:"No one here can stay at the Nursery.","text-align:center;font-size:13px;padding:10px;opacity:.7;"); return; }
       const g=grid(); fit.forEach(x=>g.appendChild(storageCell(x.m,()=>nurseryLeave(where,x.i)))); };
     show("Leave one from your party",G.party,"party"); show("Leave one from Storage",G.box||[],"box");
@@ -9103,7 +9104,7 @@ function renderNursery(){
 }
 function nurseryLeave(where,i){
   const n=nursery(), from=where==="party"?G.party:(G.box||[]), m=from[i]; if(!m||n.pair.length>=2) return;
-  if(m.sp>=183){ toast("Legendary creatures can't stay at the Nursery."); return; }
+  if(isLegend(m.sp)){ toast("Legendary creatures can't stay at the Nursery."); return; }
   if(where==="party" && !G.party.some((x,k)=>k!==i&&x.hp>0)){ toast("Keep at least one healthy creature with you."); return; }
   from.splice(i,1); n.pair.push(m); n.steps=0; toast(`${m.name} is staying at the Nursery.`); updateHUD(); saveGame(true); renderNursery();
 }
@@ -9321,11 +9322,12 @@ function cardMakeElemSpots(pIds, nIds){
   pool=[...new Set(pool)].sort(()=>Math.random()-0.5);
   const spots={}; for(let k=0;k<n;k++) spots[cells[k]]=pool[k%pool.length]; return spots; }
 // special non-creature cards: MONTERA (202, world card, all A) + Rival's Card (203, Dash's Flarevo)
+const isCreatureCard=id=>!!DEX[id], CARD_IDS=DEX.filter(Boolean).map(s=>s.id), CARD_TOTAL=CARD_IDS.length;
 const CARD_SPECIAL={
   202:{name:"MONTERA", vals:{t:10,r:10,b:10,l:10}, rar:{t:"Special",cls:"rainbow",bd:"#ffd23f"}, art:"🌍", bg:"radial-gradient(circle at 50% 40%,#3b7fbf,#0a1a2f)"},
   203:{name:"Rival's Card", vals:{t:9,r:8,b:7,l:8}, rar:{t:"Special",cls:"",bd:"#ffcf3f"}, art:"🔥", bg:"linear-gradient(160deg,#8a4a12,#2a1606)"} };
 function cardEvoStage(id){ if(CARD_SPECIAL[id]) return 2; const s=DEX[id]; if(!s) return 0;
-  if(id>=183) return 2;                                   // legendaries + mythicals = top tier
+  if(isLegend(id)) return 2;                               // legendaries + mythicals = top tier
   const isBase=!DEX.some(x=>x&&x.evo&&x.evo.to===id), isFinal=!(s.evo&&s.evo.to);
   if(isFinal&&isBase) return 1; if(isFinal) return 2; if(isBase) return 0; return 1; }
 function cardValues(id){ if(CARD_SPECIAL[id]) return Object.assign({},CARD_SPECIAL[id].vals); const s=DEX[id]||{hp:40,atk:40,type:"Normal"}; const cl=v=>Math.max(1,Math.min(10,v));
@@ -9442,10 +9444,10 @@ function cardSleevePicker(){
 function closeCardHub(){ const ov=document.getElementById("cardOverlay"); if(ov) ov.classList.remove("on");
   if(musicOn && currentArea && currentArea.music) startSong(currentArea.music); }   // back to the area's music
 function openCardHub(){
-  const ov=cardOv(), owned=(G.cards||[]).length;
+  const ov=cardOv(), owned=(G.cards||[]).filter(isCreatureCard).length;
   ov.innerHTML=`<div class="cchub">
     <div style="font-weight:800;font-size:20px;margin:4px 4px 2px;">🃏 Montera Card Clash</div>
-    <div class="dim" style="margin:0 4px 14px;font-size:12.5px;">Cards collected: <b style="color:#ffd23f;">${owned}</b> / 201 — a creature's card unlocks when you catch it.</div>
+    <div class="dim" style="margin:0 4px 14px;font-size:12.5px;">Cards collected: <b style="color:#ffd23f;">${owned}</b> / ${CARD_TOTAL} — a creature's card unlocks when you catch it.</div>
     <button class="btn primary" id="ccPlay" style="width:100%;margin-bottom:8px;">▶ Play a Match</button>
     <button class="btn" id="ccColl" style="width:100%;margin-bottom:8px;">📚 Card Collection</button>
     <button class="btn" id="ccTrade" style="width:100%;margin-bottom:8px;">🔄 Trade Creature → Card</button>
@@ -9489,7 +9491,7 @@ function cardSpendSpares(minRank, count){
 let _ccSort="ID";
 function cardCollection(){
   const ov=cardOv(), owned=G.cards||[];
-  const ids=[]; for(let id=1;id<=201;id++) ids.push(id);
+  const ids=CARD_IDS.slice();
   Object.keys(CARD_SPECIAL).map(Number).forEach(id=>{ if(owned.includes(id)) ids.push(id); });   // MONTERA / Rival's Card only show once earned
   const cmp={ ID:(a,b)=>a-b,
     Rarity:(a,b)=>cardRarityRank(b)-cardRarityRank(a)||a-b,
@@ -9502,7 +9504,7 @@ function cardCollection(){
     return `<div class="ccard lock" style="--bd:#555;aspect-ratio:5/7;"><div class="cnm">#${String(id).padStart(3,"0")}</div></div>`; });
   const sorts=["ID","Rarity","Value","Type","Region"].map(s=>`<span class="ccchip" data-sort="${s}" style="${s===_ccSort?'background:#2f6ea0;color:#fff;':''}">${s}</span>`).join("");
   ov.innerHTML=`<div class="cchub">
-    <div class="row" style="justify-content:space-between;align-items:center;margin:2px 2px 8px;"><div style="font-weight:800;font-size:17px;">📚 Collection (${owned.filter(id=>id<=201).length}/201)</div><button class="btn" id="ccBack">◀ Back</button></div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin:2px 2px 8px;"><div style="font-weight:800;font-size:17px;">📚 Collection (${owned.filter(isCreatureCard).length}/${CARD_TOTAL})</div><button class="btn" id="ccBack">◀ Back</button></div>
     <div class="ccrules" style="margin-bottom:8px;flex-wrap:wrap;">Sort: ${sorts}</div>
     <div class="ccgrid">${cells.join("")}</div></div>`;
   ov.querySelector("#ccBack").onclick=openCardHub;
@@ -9514,7 +9516,7 @@ function cardCollection(){
 // (Legendaries/Mythicals keep their own restricted sources).
 function cardTradeCard(id){
   const ov=cardOv(), tier=cardRarity(id).t;
-  const want=[]; for(let i=1;i<=201;i++){ if(!cardOwned(i) && !cardIsUnique(i) && cardRarity(i).t===tier) want.push(i); }
+  const want=[]; for(const i of CARD_IDS){ if(!cardOwned(i) && !cardIsUnique(i) && cardRarity(i).t===tier) want.push(i); }
   const spare=cardDupCount(id);
   const grid = want.length
     ? want.map(w=>`<div data-want="${w}" style="aspect-ratio:5/7;cursor:pointer;">${cardFaceHTML(w,"")}</div>`).join("")
@@ -9598,7 +9600,7 @@ function cardRegionRules(){
 /* ---- The Grand Collector quest (milestones) — MONTERA (202) is the final reward ---- */
 function cardCheckQuest(){
   G.cardQuestDone=G.cardQuestDone||{}; const q=G.cardQuestDone;
-  const owned=(G.cards||[]).filter(id=>id<=201).length;
+  const owned=(G.cards||[]).filter(isCreatureCard).length;
   // surface it in the Journal once you hold enough cards to actually play a match
   if(owned>=5 && G.flags && !G.flags.qs_grandcollector && typeof startQuest==="function") startQuest("grandcollector");
   if(!q.s1 && owned>=50){ q.s1=true; setTimeout(()=>toast("🏅 Grand Collector I — 50 cards! You're a Card Collector."),400); }
@@ -9610,7 +9612,7 @@ function cardCheckQuest(){
     if(myth.length){ const won=myth[rnd(0,myth.length-1)]; awardCard(won);
       setTimeout(()=>toast("🏅 Grand Collector III — every Card Master beaten! ✨ Won the "+DEX[won].name+" card!"),400); }
     else setTimeout(()=>toast("🏅 Grand Collector III — every Card Master beaten!"),400); }
-  if(!q.s4 && owned>=201){ q.s4=true; G.cards=G.cards||[]; if(!G.cards.includes(202)) G.cards.push(202); setTimeout(()=>toast("🏆 CARD GOD — the MONTERA card is yours!"),400); }
+  if(!q.s4 && owned>=CARD_TOTAL){ q.s4=true; G.cards=G.cards||[]; if(!G.cards.includes(202)) G.cards.push(202); setTimeout(()=>toast("🏆 CARD GOD — the MONTERA card is yours!"),400); }
   saveGame(true);
 }
 /* ---- Boss card duels: Director Voss → Drainwraith card, your rival → Rival's Card ---- */
@@ -9683,7 +9685,7 @@ function cardDealerTrade(tier, upTier){
   const owned=G.cards||[];
   if(cardSpareOfTier(tier)<3){ toast("You need 3 spare (duplicate) "+tier+" cards to trade."); return; }
   askConfirm("Trade 3 spare "+tier+" cards for 1 random "+upTier+"? Your own copies stay put.",()=>{
-    const up=[]; for(let id=1;id<=201;id++){ if(cardRarity(id).t===upTier) up.push(id); }
+    const up=[]; for(const id of CARD_IDS){ if(cardRarity(id).t===upTier) up.push(id); }
     const unowned=up.filter(id=>!owned.includes(id));
     // never hand out a unique (Ultra+) you already hold — those are 1-of-1
     const rewardPool = unowned.length ? unowned : ((upTier==="Ultra"||upTier==="Secret"||upTier==="Special")?[]:up);
