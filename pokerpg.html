@@ -6745,14 +6745,34 @@ function unlockSpeech(){
   const synth=(typeof window!=="undefined")?window.speechSynthesis:null;
   if(!synth || typeof SpeechSynthesisUtterance==="undefined") return;
   _speechUnlocked=true;
-  try{ const u=new SpeechSynthesisUtterance(" "); u.volume=0; synth.speak(u); synth.resume(); _loadDexVoices(); }catch(e){}
+  try{ const u=new SpeechSynthesisUtterance(" "), v=pickVoice("dex",true); if(v) u.voice=v; u.volume=0; synth.speak(u); synth.resume(); }catch(e){}   // a device voice, so it never waits for the internet
 }
 if(typeof window!=="undefined"){ ["pointerdown","touchend","keydown","click"].forEach(ev=>window.addEventListener(ev, unlockSpeech, {passive:true})); }
-function pickDexVoice(){
-  if(!_dexVoices.length) _loadDexVoices();
-  return _dexVoices.find(v=>/^en/i.test(v.lang)&&/(natural|neural|google|siri|samantha|zira|aria|jenny|libby)/i.test(v.name))
-      || _dexVoices.find(v=>/^en[-_]?US/i.test(v.lang))
-      || _dexVoices.find(v=>/^en/i.test(v.lang)) || null;
+// Microsoft Edge has real, natural voices ("... Online (Natural)"). They come first, one for the Bestiary and another for
+// the narrator. They need the internet, so offline (or if one fails) a voice stored on the device speaks instead.
+const VOICE_LIKES={ dex:["ava","emma","aria","jenny","sonia","libby"], narr:["andrew","brian","guy","christopher","ryan","steffan"] };
+const VOICE_OTHERS={ dex:/google us|google uk english female|siri|samantha|zira|libby|aria|jenny/i, narr:/google uk english male|guy|ryan|davis|brian|george|daniel|matthew|fred|aaron|mark|david/i };
+function pickVoice(role,localOnly){
+  _loadDexVoices();   // Edge adds its natural voices a moment after the page opens
+  const offline=localOnly||(typeof navigator!=="undefined"&&navigator.onLine===false), en=_dexVoices.filter(v=>/^en/i.test(v.lang)&&!(offline&&v.localService===false));
+  const real=en.filter(v=>/natural|neural/i.test(v.name)), us=v=>/^en[-_]?US/i.test(v.lang);
+  for(const n of VOICE_LIKES[role]){ const re=new RegExp("\\b"+n+"\\b","i"), v=real.find(v=>re.test(v.name)&&!/multilingual/i.test(v.name))||real.find(v=>re.test(v.name)); if(v) return v; }
+  return real.find(us)||real[0]||en.find(v=>VOICE_OTHERS[role].test(v.name))||en.find(us)||en[0]||null;
+}
+// say one line in the browser; if an online voice cannot be reached, or has not started after 3 seconds, a device voice says it
+let _saying=false;   // a line is being heard right now
+let _sayRound=0;   // goes up whenever speech is stopped on purpose, so a stopped line is never said again
+function sayAloud(role,text,o,localOnly){
+  const synth=window.speechSynthesis, u=new SpeechSynthesisUtterance(text), v=pickVoice(role,localOnly);
+  u.rate=o.rate; u.pitch=o.pitch; u.volume=1.0; u.lang=v?v.lang:"en-US"; if(v) u.voice=v;
+  const round=_sayRound, spare=!localOnly&&v&&v.localService===false&&pickVoice(role,true); let late=null, done=false;
+  const again=()=>{ if(done) return; done=true; clearTimeout(late); if(round!==_sayRound){ duckForVoice(false); return; } try{ sayAloud(role,text,o,true); }catch(x){ duckForVoice(false); } };
+  duckForVoice(true); u.onstart=()=>{ _saying=true; clearTimeout(late); }; u.onend=()=>{ _saying=false; clearTimeout(late); if(!done){ done=true; duckForVoice(false); } };
+  u.onerror=e=>{ _saying=false; if(done) return; if(spare&&!/cancel|interrupt|not-allowed/.test((e&&e.error)||"")){ again(); return; } done=true; clearTimeout(late); duckForVoice(false); };
+  const check=()=>{ if(done||round!==_sayRound) return; if(_saying){ late=setTimeout(check,3000); return; }   // waiting its turn behind another line
+    try{ u.onerror=null; u.onend=null; synth.cancel(); }catch(x){} again(); };
+  if(spare) late=setTimeout(check,3000);
+  synth.speak(u); synth.resume();   // some mobile Chrome builds park the queue in a paused state: nudge it
 }
 // the full sentence read for a species
 function dexSpeechText(sp){
@@ -6764,6 +6784,7 @@ function dexSpeechText(sp){
 // native Android bridge, added in the WebView APK (window.AndroidTTS.speak/stop) — WebView has no Web Speech engine
 function nativeTTS(){ try{ return (typeof window!=="undefined" && window.AndroidTTS && typeof window.AndroidTTS.speak==="function") ? window.AndroidTTS : null; }catch(e){ return null; } }
 function stopDexVoice(){
+  _sayRound++; _saying=false;
   const n=nativeTTS(); if(n){ try{ if(typeof n.stop==="function") n.stop(); }catch(e){} }
   try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
   duckForVoice(false);   // restore music
@@ -6782,25 +6803,12 @@ function speakDex(sp){
   const synth=(typeof window!=="undefined")?window.speechSynthesis:null;
   if(!synth || typeof SpeechSynthesisUtterance==="undefined") return;   // unsupported (raw WebView with no bridge)
   try{
-    synth.cancel();
-    const u=new SpeechSynthesisUtterance(text);
-    u.rate=0.97; u.pitch=1.0; u.volume=1.0; u.lang="en-US";
-    const v=pickDexVoice(); if(v) u.voice=v;
-    duckForVoice(true);
-    u.onend=()=>duckForVoice(false); u.onerror=()=>duckForVoice(false);
-    synth.speak(u);
-    synth.resume();   // some mobile Chrome builds park the queue in a paused state — nudge it
+    _sayRound++; _saying=false; synth.cancel();
+    sayAloud("dex",text,{rate:0.97,pitch:1.0});
   }catch(e){ duckForVoice(false); }
 }
 // The Adventure Narrator's speaking voice — reuses the same TTS paths as the Dex reader,
 // but a touch quicker/brighter so the announcer sounds energetic rather than encyclopedic.
-function pickNarratorVoice(){
-  if(!_dexVoices.length) _loadDexVoices();
-  // prefer a different, punchier English voice than the Dex reader when the device offers a choice
-  return _dexVoices.find(v=>/^en/i.test(v.lang)&&/(guy|ryan|davis|brian|george|daniel|matthew|fred|aaron)/i.test(v.name))
-      || _dexVoices.find(v=>/^en[-_]?(US|GB)/i.test(v.lang))
-      || _dexVoices.find(v=>/^en/i.test(v.lang)) || null;
-}
 function narrVoice(text){
   if(!SETTINGS.narrator || !text) return;
   text=String(text).replace(/[◆✦]/g,"").trim(); if(!text) return;
@@ -6812,11 +6820,7 @@ function narrVoice(text){
   const synth=(typeof window!=="undefined")?window.speechSynthesis:null;
   if(!synth || typeof SpeechSynthesisUtterance==="undefined") return;
   try{
-    const u=new SpeechSynthesisUtterance(text);
-    u.rate=1.06; u.pitch=1.06; u.volume=1.0; u.lang="en-US";   // brighter + a hair faster = "announcer"
-    const v=pickNarratorVoice(); if(v) u.voice=v;
-    duckForVoice(true); u.onend=()=>duckForVoice(false); u.onerror=()=>duckForVoice(false);
-    synth.speak(u); synth.resume();
+    sayAloud("narr",text,{rate:1.06,pitch:1.06});   // brighter + a hair faster = "announcer"
   }catch(e){ duckForVoice(false); }
 }
 // anime-style Bestiary entry the first time you meet a wild species
@@ -9189,8 +9193,8 @@ function openOptions(){
     row.querySelector("button").onclick=()=>{ SETTINGS.textSize=TEXT_SIZES[(at+1)%TEXT_SIZES.length][0]; applyTextSize(); saveSettings(); openOptions(); };
     list.appendChild(row); }
   list.appendChild(optToggleRow("Music","Background music & jingles","music"));
-  list.appendChild(optToggleRow("Dex Voice","Read a new creature's Bestiary entry aloud on first encounter (uses your device's voice)","voice"));
-  list.appendChild(optToggleRow("Narrator Voice","An adventure narrator speaks up at big moments — gyms, legends, comebacks, milestones (uses your device's voice)","narrator"));
+  list.appendChild(optToggleRow("Dex Voice","Read a new creature's Bestiary entry aloud on first encounter (uses your device's voice, or Microsoft Edge's natural voices when you play in Edge)","voice"));
+  list.appendChild(optToggleRow("Narrator Voice","An adventure narrator speaks up at big moments — gyms, legends, comebacks, milestones (uses your device's voice, or Microsoft Edge's natural voices when you play in Edge)","narrator"));
   list.appendChild(optToggleRow("Sneak Mode","Creep through the wild at half pace — wild creatures drop their cards twice as often","sneak"));
   list.appendChild(optToggleRow("Random Starters","Offer 3 random base creatures instead of #1/2/3 — takes effect on New Game","randomStarters"));
   list.appendChild(optToggleRow("Gym Randomizer","Shuffle gym types across towns (levels scale by slot) — New Game","gymRandom"));
